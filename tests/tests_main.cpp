@@ -92,6 +92,8 @@ void TestConfig() {
     const AppConfig defCfg = LoadConfig();
     EXPECT_EQ(defCfg.version, 1);
     EXPECT_EQ(defCfg.lastMode, CaptureMode::Rectangle);
+    EXPECT_EQ(defCfg.autoSaveToDisk, true);
+    EXPECT_EQ(defCfg.instantCopyOnRelease, true);
     EXPECT_EQ(defCfg.ifeoPromptDismissed, false);
 
     // Round-trip save & load with escaped backslashes.
@@ -349,6 +351,13 @@ void TestImageExportAndDibV5() {
     const uint8_t* dibRow0 = dib.data() + sizeof(BITMAPV5HEADER);
     const uint8_t* srcLastRow = bgra.data() + static_cast<size_t>(H - 1) * W * 4;
     EXPECT_TRUE(std::memcmp(dibRow0, srcLastRow, W * 4) == 0);
+
+    // Verify default screenshot naming format: "Screenshot YYYY-MM-DD_HH-mm-ss.png".
+    const std::wstring genPath = GenerateScreenshotPath(L"C:\\Temp\\Snaps");
+    const std::wstring fileName = std::filesystem::path(genPath).filename().wstring();
+    EXPECT_TRUE(fileName.rfind(L"Screenshot ", 0) == 0);
+    EXPECT_TRUE(fileName.size() == std::wstring(L"Screenshot YYYY-MM-DD_HH-mm-ss.png").size());
+    EXPECT_EQ(fileName.substr(fileName.size() - 4), L".png");
 }
 
 void TestMultiMonitorCropping() {

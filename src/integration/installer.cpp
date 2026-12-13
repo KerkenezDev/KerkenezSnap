@@ -10,7 +10,7 @@
 #include <filesystem>
 
 #ifndef KSNAP_VERSION_STR
-#define KSNAP_VERSION_STR L"0.1.0"
+#define KSNAP_VERSION_STR L"0.1.1"
 #endif
 
 namespace ksnap {

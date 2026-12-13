@@ -27,8 +27,8 @@ struct AppConfig {
     CaptureMode lastMode = CaptureMode::Rectangle;
     ThemePreference theme = ThemePreference::System;
     bool copyToClipboard = true;
-    bool autoSaveToDisk = false;
-    bool instantCopyOnRelease = false;
+    bool autoSaveToDisk = true;
+    bool instantCopyOnRelease = true;
     bool ifeoPromptDismissed = false;
     bool showDimensionBadge = true;
     bool showMagnifierOnResize = true;

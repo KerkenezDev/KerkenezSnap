@@ -160,7 +160,7 @@ std::wstring GenerateScreenshotPath(const std::wstring& directory) {
     wchar_t stamp[64]{};
     swprintf_s(
         stamp,
-        L"KerkenezSnap_%04u-%02u-%02u_%02u-%02u-%02u",
+        L"Screenshot %04u-%02u-%02u_%02u-%02u-%02u",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
     std::wstring candidate = baseDir + stamp + L".png";

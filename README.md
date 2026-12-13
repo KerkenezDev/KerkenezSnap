@@ -10,15 +10,15 @@ Lightweight, zero-daemon, launch-on-demand Windows 10/11 screenshot, markup, OCR
 - **Instant Desktop Frame Freeze:** Captures all monitors across adapters via DXGI Desktop Duplication (`IDXGIOutputDuplication` with HDR `R16G16B16A16_FLOAT` -> sRGB tonemapping) and automatic GDI `BitBlt(..., CAPTUREBLT)` fallback before displaying any overlay UI.
 - **Windows 11 OEM+ Toolbar:** Native `Segoe Fluent Icons` in exact Win11 order (`Snip | Video` toggle -> Form dropdown [`Rectangle`, `Window`, `Full screen`, `Freeform`] -> `Quick Markup` -> `Color Picker` -> `Text Extractor` | `Close`) with automatic Windows Light/Dark theme detection.
 - **Capture Modes:**
-  - `1` **Rectangle** (drag selection, 8 resize handles, corner magnifier, double-click or `Enter` to copy)
-  - `2` **Window** (snaps to non-cloaked windows via `DWMWA_EXTENDED_FRAME_BOUNDS`)
+  - `1` **Rectangle** (drag to select — immediately copies & saves on release when markup is off; toggle `Ctrl+E` markup to annotate before export)
+  - `2` **Window** (hover snaps to non-cloaked windows via `DWMWA_EXTENDED_FRAME_BOUNDS` — click copies & saves immediately unless markup is active)
   - `3` **Full Screen** (click captures hovered monitor; `Shift+Click` captures entire virtual desktop)
-  - `4` **Freeform** (lasso polygon capture with transparent exterior alpha in PNG and clipboard `"PNG"`)
+  - `4` **Freeform** (lasso polygon capture with transparent exterior alpha in PNG and clipboard `"PNG"` — copies & saves immediately on release when markup is off)
   - `5` **Color Picker** (`11x11` pixel loupe, scroll `1x`-`8x` zoom, `Tab` cycles `HEX` / `RGB` / `HSL`, click copies and exits)
 - **Quick Markup (`Ctrl+E`):** Pen, Highlighter (multiply-blended on export), Arrow, Rectangle, Ellipse, Inline Text, destructive Mosaic & Blur Redact, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and Draw & Hold shape snapping.
 - **Text Extractor (`Ctrl+T` / `--text-extract` / `Win+Shift+T`):** Dedicated OCR UI with parallel multi-monitor WinRT OCR scan, dark-mode contrast fallback, click-drag word selection, marquee selection, `Remove line breaks`, and `Copy all` / `Copy selected`.
 - **GPU Screen Recording (`R` / `--record` / `Win+Shift+R`):** `Windows.Graphics.Capture`, GPU `BGRA -> NV12` conversion (`ID3D11VideoContext::VideoProcessorBlt`), Media Foundation H.264/HEVC MP4 encoding, WASAPI Loopback + optional Microphone muxed to 48 kHz stereo AAC, and capture-excluded floating HUD (`WDA_EXCLUDEFROMCAPTURE`).
-- **Reliable Clipboard & Disk Output:** Writes concrete `HGLOBAL` buffers for both registered `"PNG"` and `CF_DIBV5` so pasted images survive immediate exit. Default save folders: `<Pictures>\Screenshots` (`.png`) and `<Videos>\Captures` (`.mp4`), configured via `%APPDATA%\Kerkenez\snap\config.json`.
+- **Reliable Clipboard & Disk Output:** Writes concrete `HGLOBAL` buffers for both registered `"PNG"` and `CF_DIBV5` so pasted images survive immediate exit. Regular snips copy to clipboard and auto-save immediately upon selecting an area (`Screenshot YYYY-MM-DD_HH-mm-ss.png` in `<Pictures>\Screenshots`, and `<Videos>\Captures` for `.mp4`), configurable via `%APPDATA%\Kerkenez\snap\config.json`.
 
 ## Installation & Portable Usage
 
@@ -77,7 +77,7 @@ Requires Visual Studio 2022 / Build Tools (MSVC x64) + Windows 10/11 SDK + CMake
 ```
 
 - Output executable: `build\Release\KerkenezSnap.exe`
-- Release archive & checksums: `dist\KerkenezSnap-v0.1.0-win64.zip`, `dist\SHA256SUMS.txt`
+- Release archive & checksums: `dist\KerkenezSnap-v0.1.1-win64.zip`, `dist\SHA256SUMS.txt`
 
 ## License
 

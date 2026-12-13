@@ -2,6 +2,12 @@
 
 All notable changes to KerkenezSnap will be documented in this file.
 
+## [0.1.1] - 2026-12-13
+
+### Changed
+- **Instant Copy + Save on Screen Snip:** Regular snips (`Rectangle`, `Window`, `Freeform`, `Full Screen`) now immediately copy to the clipboard and save to disk as soon as the user finishes selecting the area/window (`instantCopyOnRelease = true`, `autoSaveToDisk = true`), instead of showing a secondary confirmation bar. Toggle Quick Markup (`Ctrl+E`) beforehand if you want to annotate/adjust handles first.
+- **Screenshot Filename Format:** Changed default saved screenshot filenames from `KerkenezSnap_YYYY-MM-DD_HH-mm-ss.png` to `Screenshot YYYY-MM-DD_HH-mm-ss.png`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

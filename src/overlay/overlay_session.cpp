@@ -765,8 +765,8 @@ void OverlaySession::onMouseDown(HWND hwnd, size_t, Point globalPt, bool isDoubl
                 renderer_.renderAll(state_);
                 return;
             }
-            if (config_.instantCopyOnRelease && !state_.recordMode) {
-                finishWithExport(true, config_.autoSaveToDisk);
+            if (config_.instantCopyOnRelease && !state_.markupActive && !state_.recordMode) {
+                finishWithExport(config_.copyToClipboard, config_.autoSaveToDisk);
                 return;
             }
             syncViewState();
@@ -794,11 +794,18 @@ void OverlaySession::onMouseDown(HWND hwnd, size_t, Point globalPt, bool isDoubl
         const bool shiftDown = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         if (shiftDown) {
             state_.activeRect = snapshot_.virtualBounds;
-            finishWithExport(true, config_.autoSaveToDisk);
         } else if (const MonitorCapture* mon = monitorAt(globalPt)) {
             state_.activeRect = mon->bounds;
-            finishWithExport(true, config_.autoSaveToDisk);
+        } else {
+            return;
         }
+        if (state_.markupActive) {
+            state_.hasSelection = true;
+            syncViewState();
+            renderer_.renderAll(state_);
+            return;
+        }
+        finishWithExport(config_.copyToClipboard, config_.autoSaveToDisk);
     }
 }
 
@@ -971,7 +978,7 @@ void OverlaySession::onMouseUp(HWND hwnd, Point globalPt) {
                 return;
             }
             if (config_.instantCopyOnRelease && !state_.markupActive && !state_.recordMode) {
-                finishWithExport(true, config_.autoSaveToDisk);
+                finishWithExport(config_.copyToClipboard, config_.autoSaveToDisk);
                 return;
             }
         } else {
@@ -997,7 +1004,7 @@ void OverlaySession::onMouseUp(HWND hwnd, Point globalPt) {
                     return;
                 }
                 if (config_.instantCopyOnRelease && !state_.markupActive) {
-                    finishWithExport(true, config_.autoSaveToDisk);
+                    finishWithExport(config_.copyToClipboard, config_.autoSaveToDisk);
                     return;
                 }
             } else {
