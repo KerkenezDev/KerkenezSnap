@@ -1,0 +1,59 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC / Ninja / CMake
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake (Release)
+        run: |
+          cmake -S . -B build/Release -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl
+        shell: pwsh
+
+      - name: Build Release binaries
+        run: cmake --build build/Release
+        shell: pwsh
+
+      - name: Run unit & smoke tests
+        run: .\build\Release\KerkenezSnapTests.exe
+        shell: pwsh
+
+      - name: Package release archive
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
+          Copy-Item build/Release/KerkenezSnap.exe dist/stage/KerkenezSnap.exe
+          Copy-Item README.md dist/stage/README.md
+          Copy-Item LICENSE dist/stage/LICENSE
+          Copy-Item CHANGELOG.md dist/stage/CHANGELOG.md
+          Compress-Archive -Path dist/stage/* -DestinationPath dist/KerkenezSnap-win64.zip -CompressionLevel Optimal
+          Remove-Item -Recurse -Force dist/stage
+          $exeHash = (Get-FileHash build/Release/KerkenezSnap.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash dist/KerkenezSnap-win64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("$exeHash *KerkenezSnap.exe", "$zipHash *KerkenezSnap-win64.zip") | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
+        shell: pwsh
+
+      - name: Upload Release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KerkenezSnap-win64
+          path: |
+            dist/KerkenezSnap-win64.zip
+            dist/SHA256SUMS.txt

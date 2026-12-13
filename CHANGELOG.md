@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to KerkenezSnap will be documented in this file.
+
+## [0.1.0] - 2026-12-13
+
+### Added
+- **Zero-Daemon Screenshot Overlay:** Instant multi-monitor capture via DXGI Desktop Duplication (`IDXGIOutputDuplication` with HDR `R16G16B16A16_FLOAT` to sRGB tonemapping) and GDI `BitBlt(..., CAPTUREBLT)` fallback, frozen before creating overlay windows.
+- **OEM+ Windows 11 Fluent UI:** Auto Light/Dark desktop theme detection, `Segoe Fluent Icons`, `Snip | Video` toggle, `Rectangle` / `Window` / `Full screen` / `Freeform` dropdown, `Quick Markup`, `Color Picker`, and `Text Extractor`.
+- **Swapchain-Free Overlay Rendering:** Uses software `ID2D1DCRenderTarget` + quarter-resolution blur + `BitBlt` (and software Direct2D for the recording HUD) so GPU overlays/monitors (such as NVIDIA App) do not misclassify the capture overlay as a 3D game.
+- **Quick Markup & Redaction:** Pen, multiply-blended Highlighter, Arrow, Rectangle, Ellipse, Inline Text, destructive Mosaic and Box-Blur Redaction, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and Draw & Hold shape recognition.
+- **Text Extractor (WinRT OCR):** Parallel multi-monitor `Windows.Media.Ocr` scan with padding, cubic upscaling, dark-mode inversion fallback, click-drag word selection, marquee selection, and `Remove line breaks`.
+- **GPU Screen Recording:** `Windows.Graphics.Capture`, GPU `BGRA -> NV12` conversion (`ID3D11VideoContext::VideoProcessorBlt`), Media Foundation H.264/HEVC MP4 encoding, WASAPI Loopback + Microphone 48 kHz AAC muxing, and `WDA_EXCLUDEFROMCAPTURE` floating HUD.
+- **Per-User Install & Uninstall (`--install` / `--uninstall`):** Single-EXE portable mode or one-command per-user install to `%LOCALAPPDATA%\KerkenezSnap` with Windows Installed Apps registration, Start Menu shortcut, clean uninstaller, and zero-UAC `ms-screenclip:` protocol setup for Windows 11 (`Win+Shift+S / R / T`), plus legacy IFEO support.
