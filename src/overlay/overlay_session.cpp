@@ -17,7 +17,22 @@ namespace {
 constexpr const wchar_t* kOverlayWindowClass = L"KerkenezSnapOverlayWnd";
 constexpr UINT_PTR kTimerDrawHoldId = 101;
 constexpr UINT_PTR kTimerTextCaretId = 102;
+constexpr UINT_PTR kTimerUiAnimId = 103;
 constexpr UINT kMsgOcrComplete = WM_APP + 10;
+
+bool StepScalarAnim(OverlaySession::ScalarAnim& anim, ULONGLONG now, float& outValue) noexcept {
+    if (!anim.active) return false;
+    const ULONGLONG elapsed = (now >= anim.startTick) ? (now - anim.startTick) : 0;
+    const float rawT = std::clamp(static_cast<float>(elapsed) / (std::max)(1.0f, anim.durationMs), 0.0f, 1.0f);
+    const float invT = 1.0f - rawT;
+    const float eased = anim.cubic ? (1.0f - invT * invT * invT) : (1.0f - invT * invT);
+    outValue = anim.start + (anim.target - anim.start) * eased;
+    if (rawT >= 1.0f) {
+        outValue = anim.target;
+        anim.active = false;
+    }
+    return true;
+}
 
 struct WindowBinding {
     OverlaySession* session = nullptr;
@@ -70,9 +85,11 @@ OverlaySession::OverlaySession(
     const MonitorCapture* priMon = snapshot_.findPrimaryMonitor();
     if (priMon) state_.ifeoCardMonitor = priMon->hmon;
 
-    updateLoupeSample({ cursorPt.x, cursorPt.y });
+    updateLoupeSample({ cursorPt.x, cursorPt.y }, true);
     updateHover({ cursorPt.x, cursorPt.y });
     syncViewState();
+    state_.loupeProgress = state_.showLoupe ? 1.0f : 0.0f;
+    prevShowLoupe_ = state_.showLoupe;
 }
 
 OverlaySession::~OverlaySession() {
@@ -121,11 +138,61 @@ void OverlaySession::syncViewState() {
     state_.ocrLines = &ocrLines_;
     state_.ocrWordSelected = &ocrWordSelected_;
     state_.ocrScopeRect = ocrScopeRect_;
+
+    if (state_.showLoupe != prevShowLoupe_) {
+        prevShowLoupe_ = state_.showLoupe;
+        if (state_.showLoupe) {
+            updateLoupeSample(state_.cursorPos, true);
+            startScalarAnim(loupeAnim_, state_.loupeProgress, 1.0f, 140.0f, true);
+        } else {
+            startScalarAnim(loupeAnim_, state_.loupeProgress, 0.0f, 90.0f, false);
+        }
+    }
 }
 
-void OverlaySession::updateLoupeSample(Point globalPt) {
+void OverlaySession::ensureUiAnimTimer() {
+    if (!hwnds_.empty()) {
+        if (lastUiAnimTick_ == 0) {
+            lastUiAnimTick_ = GetTickCount64();
+        }
+        SetTimer(hwnds_.front(), kTimerUiAnimId, 16, nullptr);
+    }
+}
+
+void OverlaySession::startScalarAnim(ScalarAnim& anim, float currentVal, float targetVal, float durationMs, bool cubic) {
+    if (hwnds_.empty()) {
+        anim.active = false;
+        return;
+    }
+    anim.start = currentVal;
+    anim.target = targetVal;
+    anim.durationMs = durationMs;
+    anim.startTick = GetTickCount64();
+    anim.cubic = cubic;
+    anim.active = true;
+    ensureUiAnimTimer();
+}
+
+void OverlaySession::updateLoupeSample(Point globalPt, bool snapPosition) {
     state_.cursorPos = globalPt;
     snapshot_.samplePixelRgb(globalPt, state_.sampledColor.r, state_.sampledColor.g, state_.sampledColor.b);
+
+    const MonitorCapture* mon = monitorAt(globalPt);
+    if (!mon) mon = snapshot_.findPrimaryMonitor();
+    if (!mon) return;
+
+    const RectF box = ComputeLoupeBoxRect(globalPt, *mon, state_.isColorPickerMode);
+    loupeTargetPos_ = { box.left, box.top };
+    if (snapPosition || !state_.hasLoupeDisplayPos) {
+        state_.loupeDisplayPos = loupeTargetPos_;
+        state_.hasLoupeDisplayPos = true;
+    } else if (state_.showLoupe) {
+        const float dx = loupeTargetPos_.x - state_.loupeDisplayPos.x;
+        const float dy = loupeTargetPos_.y - state_.loupeDisplayPos.y;
+        if (dx * dx + dy * dy > 0.25f) {
+            ensureUiAnimTimer();
+        }
+    }
 }
 
 OverlayControlId OverlaySession::hitTestControls(Point pt) const {
@@ -197,13 +264,43 @@ OverlayControlId OverlaySession::hitTestControls(Point pt) const {
     return OverlayControlId::None;
 }
 
+void OverlaySession::setFormDropdownOpen(bool open) {
+    if (state_.formDropdownOpen == open && !dropdownAnim_.active) {
+        state_.formDropdownProgress = open ? 1.0f : 0.0f;
+        return;
+    }
+    state_.formDropdownOpen = open;
+    const float target = open ? 1.0f : 0.0f;
+    if (hwnds_.empty()) {
+        state_.formDropdownProgress = target;
+        dropdownAnim_.active = false;
+        return;
+    }
+    startScalarAnim(dropdownAnim_, state_.formDropdownProgress, target, open ? 150.0f : 100.0f, open);
+}
+
+void OverlaySession::setMarkupActive(bool active) {
+    if (state_.markupActive == active && !markupAnim_.active) {
+        state_.markupBarProgress = active ? 1.0f : 0.0f;
+        return;
+    }
+    state_.markupActive = active;
+    const float target = active ? 1.0f : 0.0f;
+    if (hwnds_.empty()) {
+        state_.markupBarProgress = target;
+        markupAnim_.active = false;
+        return;
+    }
+    startScalarAnim(markupAnim_, state_.markupBarProgress, target, active ? 160.0f : 110.0f, active);
+}
+
 void OverlaySession::setMode(CaptureMode mode) {
     commitEditingText();
     state_.mode = mode;
     if (mode != CaptureMode::ColorPicker) {
         state_.activeForm = mode;
     }
-    state_.formDropdownOpen = false;
+    setFormDropdownOpen(false);
     state_.hasSelection = false;
     state_.isDragging = false;
     state_.activeRect = {};
@@ -213,14 +310,14 @@ void OverlaySession::setMode(CaptureMode mode) {
     markupStack_.clear();
     hasActiveStroke_ = false;
     if (mode == CaptureMode::ColorPicker) {
-        state_.markupActive = false;
+        setMarkupActive(false);
         state_.textExtractMode = false;
         state_.recordMode = false;
     }
 
     POINT pt{};
     GetCursorPos(&pt);
-    updateLoupeSample({ pt.x, pt.y });
+    updateLoupeSample({ pt.x, pt.y }, mode == CaptureMode::ColorPicker);
     updateHover({ pt.x, pt.y });
     syncViewState();
 }
@@ -230,7 +327,7 @@ void OverlaySession::toggleMarkup() {
         return;
     }
     commitEditingText();
-    state_.markupActive = !state_.markupActive;
+    setMarkupActive(!state_.markupActive);
     syncViewState();
 }
 
@@ -272,12 +369,16 @@ void OverlaySession::enterTextExtractorMode(bool useCurrentSelection) {
 
     state_.textExtractMode = true;
     state_.recordMode = false;
-    state_.markupActive = false;
-    state_.formDropdownOpen = false;
+    setMarkupActive(false);
+    setFormDropdownOpen(false);
     state_.ocrScanning = true;
     state_.ocrHoveredWordFlatIndex = -1;
     state_.ocrDraggingBox = false;
+    state_.ocrResultsProgress = 0.0f;
+    ocrResultsAnim_.active = false;
+    state_.ocrScanPulsePhase = 0.0f;
     state_.toastMessage.clear();
+    startScalarAnim(textExtractAnim_, state_.textExtractProgress, 1.0f, 180.0f, true);
 
     ocrLines_.clear();
     ocrWordSelected_.clear();
@@ -365,6 +466,10 @@ void OverlaySession::exitTextExtractorMode() {
     joinOcrThread();
     state_.textExtractMode = false;
     state_.ocrScanning = false;
+    textExtractAnim_.active = false;
+    ocrResultsAnim_.active = false;
+    state_.textExtractProgress = 0.0f;
+    state_.ocrResultsProgress = 0.0f;
     state_.ocrHoveredWordFlatIndex = -1;
     state_.ocrDraggingBox = false;
     ocrLines_.clear();
@@ -398,6 +503,8 @@ void OverlaySession::handleOcrScanComplete(uint64_t generation) {
     ocrWordSelected_.assign(static_cast<size_t>(ocrTotalWords_), false);
     state_.ocrScanning = false;
     state_.ocrHoveredWordFlatIndex = -1;
+    state_.ocrResultsProgress = 0.0f;
+    startScalarAnim(ocrResultsAnim_, 0.0f, 1.0f, 200.0f, true);
 
     if (result.status == OcrStatus::NoLanguagePack || result.status == OcrStatus::EngineError) {
         state_.toastMessage = result.message;
@@ -608,7 +715,7 @@ void OverlaySession::onMouseDown(HWND hwnd, size_t, Point globalPt, bool isDoubl
 
     // Clicking anywhere outside the open Form Dropdown dismisses it cleanly.
     if (state_.formDropdownOpen) {
-        state_.formDropdownOpen = false;
+        setFormDropdownOpen(false);
         renderer_.renderAll(state_);
         return;
     }
@@ -1067,6 +1174,76 @@ void OverlaySession::onTimer(HWND hwnd, UINT_PTR timerId) {
         } else {
             KillTimer(hwnd, kTimerTextCaretId);
         }
+    } else if (timerId == kTimerUiAnimId) {
+        const ULONGLONG now = GetTickCount64();
+        const float dtSec = (lastUiAnimTick_ > 0 && now > lastUiAnimTick_)
+            ? std::clamp(static_cast<float>(now - lastUiAnimTick_) / 1000.0f, 0.001f, 0.05f)
+            : 0.016f;
+        lastUiAnimTick_ = now;
+
+        const bool redrawAllMonitors = textExtractAnim_.active || ocrResultsAnim_.active;
+
+        bool anyChanged = false;
+        anyChanged |= StepScalarAnim(dropdownAnim_, now, state_.formDropdownProgress);
+        anyChanged |= StepScalarAnim(markupAnim_, now, state_.markupBarProgress);
+        anyChanged |= StepScalarAnim(textExtractAnim_, now, state_.textExtractProgress);
+        anyChanged |= StepScalarAnim(ocrResultsAnim_, now, state_.ocrResultsProgress);
+        anyChanged |= StepScalarAnim(loupeAnim_, now, state_.loupeProgress);
+
+        if (state_.textExtractMode && state_.ocrScanning) {
+            state_.ocrScanPulsePhase += dtSec * 5.2f;
+            anyChanged = true;
+        }
+
+        bool loupeMoving = false;
+        if (state_.hasLoupeDisplayPos && (state_.showLoupe || state_.loupeProgress > 0.005f)) {
+            const float dx = loupeTargetPos_.x - state_.loupeDisplayPos.x;
+            const float dy = loupeTargetPos_.y - state_.loupeDisplayPos.y;
+            if (dx * dx + dy * dy <= 0.15f) {
+                if (dx != 0.0f || dy != 0.0f) {
+                    state_.loupeDisplayPos = loupeTargetPos_;
+                    anyChanged = true;
+                }
+            } else {
+                const float alpha = 1.0f - std::exp(-dtSec * 26.0f);
+                state_.loupeDisplayPos.x += dx * alpha;
+                state_.loupeDisplayPos.y += dy * alpha;
+                anyChanged = true;
+                loupeMoving = true;
+            }
+        }
+
+        const bool stillActive =
+            dropdownAnim_.active ||
+            markupAnim_.active ||
+            textExtractAnim_.active ||
+            ocrResultsAnim_.active ||
+            loupeAnim_.active ||
+            (state_.textExtractMode && state_.ocrScanning) ||
+            loupeMoving;
+
+        if (!stillActive) {
+            lastUiAnimTick_ = 0;
+            KillTimer(hwnd, kTimerUiAnimId);
+        }
+
+        if (anyChanged) {
+            if (redrawAllMonitors) {
+                renderer_.renderAll(state_);
+            } else {
+                bool renderedActive = false;
+                for (size_t i = 0; i < snapshot_.monitors.size() && i < hwnds_.size(); ++i) {
+                    if (snapshot_.monitors[i].hmon == state_.activeMonitor) {
+                        renderer_.renderMonitor(i, state_);
+                        renderedActive = true;
+                        break;
+                    }
+                }
+                if (!renderedActive) {
+                    renderer_.renderAll(state_);
+                }
+            }
+        }
     }
 }
 
@@ -1105,7 +1282,7 @@ void OverlaySession::onKeyDown(WPARAM vk) {
 
     if (vk == VK_ESCAPE) {
         if (state_.formDropdownOpen) {
-            state_.formDropdownOpen = false;
+            setFormDropdownOpen(false);
             renderer_.renderAll(state_);
         } else if (state_.textExtractMode) {
             if (hasSelectedOcrWords()) {
@@ -1214,9 +1391,9 @@ void OverlaySession::onKeyDown(WPARAM vk) {
     if (!ctrlDown) {
         if (vk == 'R') {
             state_.recordMode = !state_.recordMode;
-            state_.formDropdownOpen = false;
+            setFormDropdownOpen(false);
             if (state_.recordMode) {
-                state_.markupActive = false;
+                setMarkupActive(false);
                 state_.textExtractMode = false;
                 if (state_.mode == CaptureMode::ColorPicker || state_.mode == CaptureMode::Freeform) {
                     setMode(CaptureMode::Rectangle);
@@ -1252,7 +1429,7 @@ void OverlaySession::handleControlClick(OverlayControlId id) {
     switch (id) {
     case OverlayControlId::ToggleSnip:
         state_.recordMode = false;
-        state_.formDropdownOpen = false;
+        setFormDropdownOpen(false);
         if (state_.mode == CaptureMode::ColorPicker) {
             setMode(state_.activeForm);
         }
@@ -1261,8 +1438,8 @@ void OverlaySession::handleControlClick(OverlayControlId id) {
         break;
     case OverlayControlId::ToggleVideo:
         state_.recordMode = true;
-        state_.formDropdownOpen = false;
-        state_.markupActive = false;
+        setFormDropdownOpen(false);
+        setMarkupActive(false);
         state_.textExtractMode = false;
         if (state_.mode == CaptureMode::ColorPicker || state_.mode == CaptureMode::Freeform) {
             setMode(CaptureMode::Rectangle);
@@ -1271,7 +1448,7 @@ void OverlaySession::handleControlClick(OverlayControlId id) {
         renderer_.renderAll(state_);
         break;
     case OverlayControlId::FormDropdown:
-        state_.formDropdownOpen = !state_.formDropdownOpen;
+        setFormDropdownOpen(!state_.formDropdownOpen);
         renderer_.renderAll(state_);
         break;
     case OverlayControlId::FormMenuRectangle:
@@ -1292,7 +1469,7 @@ void OverlaySession::handleControlClick(OverlayControlId id) {
         renderer_.renderAll(state_);
         break;
     case OverlayControlId::ModeColorPicker:
-        state_.formDropdownOpen = false;
+        setFormDropdownOpen(false);
         if (state_.mode == CaptureMode::ColorPicker) {
             setMode(state_.activeForm);
         } else {
@@ -1302,7 +1479,7 @@ void OverlaySession::handleControlClick(OverlayControlId id) {
         break;
     case OverlayControlId::ToggleMarkup:
     case OverlayControlId::ActionMarkup:
-        state_.formDropdownOpen = false;
+        setFormDropdownOpen(false);
         state_.recordMode = false;
         state_.textExtractMode = false;
         if (state_.mode == CaptureMode::ColorPicker) {
@@ -1527,6 +1704,7 @@ void OverlaySession::destroyWindows() {
         if (hwnd && IsWindow(hwnd)) {
             KillTimer(hwnd, kTimerDrawHoldId);
             KillTimer(hwnd, kTimerTextCaretId);
+            KillTimer(hwnd, kTimerUiAnimId);
             auto* binding = reinterpret_cast<WindowBinding*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             DestroyWindow(hwnd);

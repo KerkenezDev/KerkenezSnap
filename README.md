@@ -18,7 +18,7 @@ Lightweight, zero-daemon, launch-on-demand Windows 10/11 screenshot, markup, OCR
 - **Quick Markup (`Ctrl+E`):** Pen, Highlighter (multiply-blended on export), Arrow, Rectangle, Ellipse, Inline Text, destructive Mosaic & Blur Redact, Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and Draw & Hold shape snapping.
 - **Text Extractor (`Ctrl+T` / `--text-extract` / `Win+Shift+T`):** Dedicated OCR UI with parallel multi-monitor WinRT OCR scan, dark-mode contrast fallback, click-drag word selection, marquee selection, `Remove line breaks`, and `Copy all` / `Copy selected`.
 - **GPU Screen Recording (`R` / `--record` / `Win+Shift+R`):** `Windows.Graphics.Capture`, GPU `BGRA -> NV12` conversion (`ID3D11VideoContext::VideoProcessorBlt`), Media Foundation H.264/HEVC MP4 encoding, WASAPI Loopback + optional Microphone muxed to 48 kHz stereo AAC, and capture-excluded floating HUD (`WDA_EXCLUDEFROMCAPTURE`).
-- **Reliable Clipboard & Disk Output:** Writes concrete `HGLOBAL` buffers for both registered `"PNG"` and `CF_DIBV5` so pasted images survive immediate exit. Regular snips copy to clipboard and auto-save immediately upon selecting an area (`Screenshot YYYY-MM-DD_HH-mm-ss.png` in `<Pictures>\Screenshots`, and `<Videos>\Captures` for `.mp4`), configurable via `%APPDATA%\Kerkenez\snap\config.json`.
+- **Reliable Clipboard & Disk Output:** Writes concrete `HGLOBAL` buffers for both registered `"PNG"` and `CF_DIBV5` so pasted images survive immediate exit. Regular snips copy to clipboard and auto-save immediately upon selecting an area (`Screenshot YYYY-MM-DD HHMMSS.png` in `<Pictures>\Screenshots`, and `<Videos>\Captures` for `.mp4`), configurable via `%APPDATA%\Kerkenez\snap\config.json`.
 
 ## Installation & Portable Usage
 
@@ -77,7 +77,7 @@ Requires Visual Studio 2022 / Build Tools (MSVC x64) + Windows 10/11 SDK + CMake
 ```
 
 - Output executable: `build\Release\KerkenezSnap.exe`
-- Release archive & checksums: `dist\KerkenezSnap-v0.1.1-win64.zip`, `dist\SHA256SUMS.txt`
+- Release archive & checksums: `dist\KerkenezSnap-v0.2.0-win64.zip`, `dist\SHA256SUMS.txt`
 
 ## License
 

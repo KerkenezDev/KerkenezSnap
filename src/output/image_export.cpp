@@ -160,7 +160,7 @@ std::wstring GenerateScreenshotPath(const std::wstring& directory) {
     wchar_t stamp[64]{};
     swprintf_s(
         stamp,
-        L"Screenshot %04u-%02u-%02u_%02u-%02u-%02u",
+        L"Screenshot %04u-%02u-%02u %02u%02u%02u",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
     std::wstring candidate = baseDir + stamp + L".png";
@@ -168,9 +168,9 @@ std::wstring GenerateScreenshotPath(const std::wstring& directory) {
         return candidate;
     }
 
-    for (int idx = 1; idx <= 999; ++idx) {
-        wchar_t suffix[16]{};
-        swprintf_s(suffix, L"_%03d.png", idx);
+    for (int idx = 2; idx <= 999; ++idx) {
+        wchar_t suffix[24]{};
+        swprintf_s(suffix, L" (%d).png", idx);
         candidate = baseDir + stamp + suffix;
         if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) {
             return candidate;

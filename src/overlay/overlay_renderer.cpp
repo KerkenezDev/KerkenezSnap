@@ -547,7 +547,39 @@ IfeoCardLayout ComputeIfeoCardLayout(const MonitorCapture& mon) {
     return layout;
 }
 
+RectF ComputeLoupeBoxRect(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode) {
+    const float s = static_cast<float>(mon.dpiX) / 96.0f;
+    constexpr int kGridN = 11;
+
+    const float cellSz = 10.0f * s;
+    const float gridSz = cellSz * kGridN;
+    const float pad = 8.0f * s;
+    const float infoH = isColorPickerMode ? 52.0f * s : 26.0f * s;
+    const float boxW = (std::max)(gridSz + pad * 2.0f, 168.0f * s);
+    const float boxH = pad + gridSz + 8.0f * s + infoH + pad;
+
+    const float cursorLocalX = static_cast<float>(cursorPos.x - mon.bounds.left);
+    const float cursorLocalY = static_cast<float>(cursorPos.y - mon.bounds.top);
+    const float monW = static_cast<float>(mon.bounds.width());
+    const float monH = static_cast<float>(mon.bounds.height());
+
+    float bx = cursorLocalX + 22.0f * s;
+    float by = cursorLocalY + 22.0f * s;
+    if (bx + boxW > monW - 10.0f * s) bx = cursorLocalX - boxW - 22.0f * s;
+    if (by + boxH > monH - 10.0f * s) by = cursorLocalY - boxH - 22.0f * s;
+    bx = std::clamp(bx, 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
+    by = std::clamp(by, 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s));
+
+    return {
+        static_cast<float>(mon.bounds.left) + bx,
+        static_cast<float>(mon.bounds.top) + by,
+        static_cast<float>(mon.bounds.left) + bx + boxW,
+        static_cast<float>(mon.bounds.top) + by + boxH,
+    };
+}
+
 OverlayRenderer::MonitorTarget::~MonitorTarget() {
+    animLayer.Reset();
     panelLayer.Reset();
     blurredBitmap.Reset();
     frozenBitmap.Reset();
@@ -695,6 +727,7 @@ bool OverlayRenderer::createMonitorTarget(const MonitorCapture& mon, HWND hwnd, 
     }
 
     out.dc->CreateLayer(nullptr, &out.panelLayer);
+    out.dc->CreateLayer(nullptr, &out.animLayer);
 
     const D2D1_BITMAP_PROPERTIES opaqueProps = D2D1::BitmapProperties(
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
@@ -1177,16 +1210,20 @@ void OverlayRenderer::drawTextExtractorOverlay(MonitorTarget& mt, const OverlayV
     const float w = static_cast<float>(mon.bounds.width());
     const float h = static_cast<float>(mon.bounds.height());
     const float s = mt.dpiScale;
+    const float uiP = std::clamp(state.textExtractProgress, 0.0f, 1.0f);
+    const float resP = std::clamp(state.ocrResultsProgress, 0.0f, 1.0f);
 
     // Subtle scrim keeps screen text sharp and readable while signaling Text Extractor mode.
-    const float scrimAlpha = theme_.isLight ? 0.18f : 0.28f;
+    const float scrimAlpha = (theme_.isLight ? 0.18f : 0.28f) * uiP;
     ComPtr<ID2D1SolidColorBrush> scrimBrush;
     dc->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, scrimAlpha), &scrimBrush);
 
     const Rect scopeOnMon = state.ocrScopeRect.empty() ? Rect{} : state.ocrScopeRect.normalized().intersect(mon.bounds);
     if (!state.ocrScopeRect.empty()) {
         ComPtr<ID2D1SolidColorBrush> outerDimBrush;
-        dc->CreateSolidColorBrush(theme_.backdropDim, &outerDimBrush);
+        D2D1_COLOR_F dimColor = theme_.backdropDim;
+        dimColor.a *= uiP;
+        dc->CreateSolidColorBrush(dimColor, &outerDimBrush);
         if (scopeOnMon.empty()) {
             if (outerDimBrush) dc->FillRectangle(D2D1::RectF(0.0f, 0.0f, w, h), outerDimBrush.Get());
         } else {
@@ -1199,15 +1236,15 @@ void OverlayRenderer::drawTextExtractorOverlay(MonitorTarget& mt, const OverlayV
             }
             if (scrimBrush) dc->FillRectangle(local, scrimBrush.Get());
             ComPtr<ID2D1SolidColorBrush> accentOutline;
-            dc->CreateSolidColorBrush(theme_.accent, &accentOutline);
+            dc->CreateSolidColorBrush(D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, theme_.accent.a * uiP), &accentOutline);
             if (accentOutline) dc->DrawRectangle(local, accentOutline.Get(), 1.5f * s);
         }
     } else if (scrimBrush) {
         dc->FillRectangle(D2D1::RectF(0.0f, 0.0f, w, h), scrimBrush.Get());
     }
 
-    // Render detected word highlights across this monitor.
-    if (state.ocrLines && !state.ocrLines->empty()) {
+    // Render detected word highlights across this monitor with smooth fade-in.
+    if (state.ocrLines && !state.ocrLines->empty() && resP > 0.005f) {
         ComPtr<ID2D1SolidColorBrush> idleWordFill;
         ComPtr<ID2D1SolidColorBrush> hoverWordFill;
         ComPtr<ID2D1SolidColorBrush> hoverWordBorder;
@@ -1215,14 +1252,18 @@ void OverlayRenderer::drawTextExtractorOverlay(MonitorTarget& mt, const OverlayV
         ComPtr<ID2D1SolidColorBrush> selWordBorder;
 
         dc->CreateSolidColorBrush(
-            theme_.isLight ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.11f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.15f),
+            theme_.isLight ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.11f * resP) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.15f * resP),
             &idleWordFill);
         dc->CreateSolidColorBrush(
-            theme_.isLight ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.22f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.30f),
+            theme_.isLight ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.22f * resP) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.30f * resP),
             &hoverWordFill);
-        dc->CreateSolidColorBrush(theme_.panelBorder, &hoverWordBorder);
-        dc->CreateSolidColorBrush(D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.42f), &selWordFill);
-        dc->CreateSolidColorBrush(theme_.accent, &selWordBorder);
+        dc->CreateSolidColorBrush(
+            D2D1::ColorF(theme_.panelBorder.r, theme_.panelBorder.g, theme_.panelBorder.b, theme_.panelBorder.a * resP),
+            &hoverWordBorder);
+        dc->CreateSolidColorBrush(D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.42f * resP), &selWordFill);
+        dc->CreateSolidColorBrush(
+            D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, theme_.accent.a * resP),
+            &selWordBorder);
 
         int flatIdx = 0;
         for (const auto& line : *state.ocrLines) {
@@ -1280,8 +1321,30 @@ void OverlayRenderer::drawTextExtractBar(MonitorTarget& mt, const OverlayViewSta
 
     ID2D1RenderTarget* dc = mt.dc.Get();
     const float s = mt.dpiScale;
+    const float p = std::clamp(state.textExtractProgress, 0.0f, 1.0f);
+    if (p <= 0.005f) {
+        return;
+    }
+
     const TextExtractBarLayout layout = ComputeTextExtractBarLayout(mon);
-    const D2D1_RECT_F barLocal = ToLocalRectF(layout.barRect, mon);
+    D2D1_RECT_F barLocal = ToLocalRectF(layout.barRect, mon);
+    const float offsetY = -(1.0f - p) * 8.0f * s;
+    barLocal.top += offsetY;
+    barLocal.bottom += offsetY;
+
+    bool pushedAnimLayer = false;
+    if (mt.animLayer && p < 0.999f) {
+        const float pad = 12.0f * s;
+        const D2D1_RECT_F layerBounds = D2D1::RectF(
+            barLocal.left - pad,
+            barLocal.top - pad,
+            barLocal.right + pad,
+            barLocal.bottom + pad + 42.0f * s);
+        dc->PushLayer(
+            D2D1::LayerParameters(layerBounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), p),
+            mt.animLayer.Get());
+        pushedAnimLayer = true;
+    }
 
     drawFluentPanel(mt, D2D1::RoundedRect(barLocal, 8.0f * s, 8.0f * s), theme_.panelSurface, theme_.panelBorder, 1.0f * s, true);
 
@@ -1316,7 +1379,9 @@ void OverlayRenderer::drawTextExtractBar(MonitorTarget& mt, const OverlayViewSta
     dc->CreateSolidColorBrush(theme_.closeHoverFg, &closeFgBrush);
 
     for (const auto& btn : layout.buttons) {
-        const D2D1_RECT_F br = ToLocalRectF(btn.rect, mon);
+        D2D1_RECT_F br = ToLocalRectF(btn.rect, mon);
+        br.top += offsetY;
+        br.bottom += offsetY;
         const bool hovered = (state.hoveredControl == btn.id);
         const bool pressed = (state.pressedControl == btn.id);
         const bool isDisabled =
@@ -1397,18 +1462,35 @@ void OverlayRenderer::drawTextExtractBar(MonitorTarget& mt, const OverlayViewSta
     }
 
     if (state.ocrScanning) {
-        const float pillW = 148.0f * s;
+        const float pillW = 166.0f * s;
         const float pillH = 26.0f * s;
         const float px = (barLocal.left + barLocal.right - pillW) * 0.5f;
         const float py = barLocal.bottom + 8.0f * s;
-        drawFluentPanel(mt, D2D1::RoundedRect(D2D1::RectF(px, py, px + pillW, py + pillH), 6.0f * s, 6.0f * s), theme_.tooltipSurface, theme_.panelBorder, 1.0f * s, true);
+        const float pulse = 0.40f + 0.60f * (0.5f + 0.5f * std::sin(state.ocrScanPulsePhase));
+        drawFluentPanel(
+            mt,
+            D2D1::RoundedRect(D2D1::RectF(px, py, px + pillW, py + pillH), 6.0f * s, 6.0f * s),
+            theme_.tooltipSurface,
+            D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.35f + 0.50f * pulse),
+            1.0f * s,
+            true);
+        ComPtr<ID2D1SolidColorBrush> dotBrush;
+        dc->CreateSolidColorBrush(D2D1::ColorF(theme_.accent.r, theme_.accent.g, theme_.accent.b, pulse), &dotBrush);
+        if (dotBrush) {
+            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px + 13.0f * s, py + pillH * 0.5f), 3.4f * s, 3.4f * s), dotBrush.Get());
+        }
         if (primaryBrush) {
-            dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s, D2D1::Point2F(px, py)));
-            DrawTextCentered(dc, textSmall_.Get(), L"Scanning screen text\u2026", D2D1::RectF(px, py, px + pillW / s, py + pillH / s), primaryBrush.Get());
+            const float textX = px + 14.0f * s;
+            dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s, D2D1::Point2F(textX, py)));
+            DrawTextCentered(dc, textSmall_.Get(), L"Scanning screen text\u2026", D2D1::RectF(textX, py, textX + (pillW - 18.0f * s) / s, py + pillH / s), primaryBrush.Get());
             dc->SetTransform(D2D1::Matrix3x2F::Identity());
         }
-    } else {
+    } else if (p >= 0.95f) {
         drawControlTooltip(mt, layout.barRect, layout.buttons, state.hoveredControl);
+    }
+
+    if (pushedAnimLayer) {
+        dc->PopLayer();
     }
 }
 
@@ -1545,7 +1627,7 @@ void OverlayRenderer::drawToolbar(MonitorTarget& mt, const OverlayViewState& sta
         }
     }
 
-    if (state.formDropdownOpen) {
+    if (state.formDropdownProgress > 0.005f) {
         drawFormDropdown(mt, state);
     } else if (!state.markupActive) {
         drawControlTooltip(mt, layout.pillRect, layout.buttons, state.hoveredControl);
@@ -1553,13 +1635,43 @@ void OverlayRenderer::drawToolbar(MonitorTarget& mt, const OverlayViewState& sta
 }
 
 void OverlayRenderer::drawFormDropdown(MonitorTarget& mt, const OverlayViewState& state) {
+    const float p = std::clamp(state.formDropdownProgress, 0.0f, 1.0f);
+    if (p <= 0.005f) {
+        return;
+    }
+
     const MonitorCapture& mon = *mt.capture;
     ID2D1RenderTarget* dc = mt.dc.Get();
     const float s = mt.dpiScale;
     const FormDropdownLayout layout = ComputeFormDropdownLayout(mon);
     const D2D1_RECT_F menuLocal = ToLocalRectF(layout.menuRect, mon);
 
-    drawFluentPanel(mt, D2D1::RoundedRect(menuLocal, 8.0f * s, 8.0f * s), theme_.menuSurface, theme_.panelBorder, 1.0f * s, true);
+    const float fullH = menuLocal.bottom - menuLocal.top;
+    const float revealH = fullH * (0.45f + 0.55f * p);
+    const float offsetY = -(1.0f - p) * 10.0f * s;
+    const D2D1_RECT_F animMenu = D2D1::RectF(
+        menuLocal.left,
+        menuLocal.top + offsetY,
+        menuLocal.right,
+        menuLocal.top + offsetY + revealH);
+
+    bool pushedFadeLayer = false;
+    if (mt.animLayer && p < 0.999f) {
+        const float pad = 12.0f * s;
+        const D2D1_RECT_F layerBounds = D2D1::RectF(
+            animMenu.left - pad,
+            animMenu.top - pad,
+            animMenu.right + pad,
+            animMenu.bottom + pad);
+        dc->PushLayer(
+            D2D1::LayerParameters(layerBounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), p),
+            mt.animLayer.Get());
+        pushedFadeLayer = true;
+    }
+
+    drawFluentPanel(mt, D2D1::RoundedRect(animMenu, 8.0f * s, 8.0f * s), theme_.menuSurface, theme_.panelBorder, 1.0f * s, true);
+
+    dc->PushAxisAlignedClip(animMenu, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     ComPtr<ID2D1SolidColorBrush> primaryBrush;
     ComPtr<ID2D1SolidColorBrush> secondaryBrush;
@@ -1569,7 +1681,9 @@ void OverlayRenderer::drawFormDropdown(MonitorTarget& mt, const OverlayViewState
     dc->CreateSolidColorBrush(theme_.accent, &accentBrush);
 
     for (const auto& item : layout.items) {
-        const D2D1_RECT_F ir = ToLocalRectF(item.rect, mon);
+        D2D1_RECT_F ir = ToLocalRectF(item.rect, mon);
+        ir.top += offsetY;
+        ir.bottom += offsetY;
         const bool isActive =
             (item.id == OverlayControlId::FormMenuRectangle && state.activeForm == CaptureMode::Rectangle) ||
             (item.id == OverlayControlId::FormMenuWindow && state.activeForm == CaptureMode::Window) ||
@@ -1631,11 +1745,17 @@ void OverlayRenderer::drawFormDropdown(MonitorTarget& mt, const OverlayViewState
             dc->SetTransform(D2D1::Matrix3x2F::Identity());
         }
     }
+
+    dc->PopAxisAlignedClip();
+    if (pushedFadeLayer) {
+        dc->PopLayer();
+    }
 }
 
 void OverlayRenderer::drawMarkupBar(MonitorTarget& mt, const OverlayViewState& state) {
     const MonitorCapture& mon = *mt.capture;
-    if (!state.markupActive || state.activeMonitor != mon.hmon) {
+    const float p = std::clamp(state.markupBarProgress, 0.0f, 1.0f);
+    if (p <= 0.005f || state.activeMonitor != mon.hmon) {
         return;
     }
 
@@ -1644,7 +1764,31 @@ void OverlayRenderer::drawMarkupBar(MonitorTarget& mt, const OverlayViewState& s
     const MarkupBarLayout layout = ComputeMarkupBarLayout(mon);
     const D2D1_RECT_F barLocal = ToLocalRectF(layout.barRect, mon);
 
-    drawFluentPanel(mt, D2D1::RoundedRect(barLocal, 8.0f * s, 8.0f * s), theme_.panelSurface, theme_.panelBorder, 1.0f * s, true);
+    const float fullH = barLocal.bottom - barLocal.top;
+    const float revealH = fullH * (0.50f + 0.50f * p);
+    const float offsetY = -(1.0f - p) * 10.0f * s;
+    const D2D1_RECT_F animBar = D2D1::RectF(
+        barLocal.left,
+        barLocal.top + offsetY,
+        barLocal.right,
+        barLocal.top + offsetY + revealH);
+
+    bool pushedAnimLayer = false;
+    if (mt.animLayer && p < 0.999f) {
+        const float pad = 12.0f * s;
+        const D2D1_RECT_F layerBounds = D2D1::RectF(
+            animBar.left - pad,
+            animBar.top - pad,
+            animBar.right + pad,
+            animBar.bottom + pad);
+        dc->PushLayer(
+            D2D1::LayerParameters(layerBounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), p),
+            mt.animLayer.Get());
+        pushedAnimLayer = true;
+    }
+
+    drawFluentPanel(mt, D2D1::RoundedRect(animBar, 8.0f * s, 8.0f * s), theme_.panelSurface, theme_.panelBorder, 1.0f * s, true);
+    dc->PushAxisAlignedClip(animBar, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     ComPtr<ID2D1SolidColorBrush> primaryBrush;
     ComPtr<ID2D1SolidColorBrush> secondaryBrush;
@@ -1658,7 +1802,9 @@ void OverlayRenderer::drawMarkupBar(MonitorTarget& mt, const OverlayViewState& s
     dc->CreateSolidColorBrush(D2D1::ColorF(theme_.textSecondary.r, theme_.textSecondary.g, theme_.textSecondary.b, 0.35f), &mutedBrush);
 
     for (const auto& btn : layout.buttons) {
-        const D2D1_RECT_F br = ToLocalRectF(btn.rect, mon);
+        D2D1_RECT_F br = ToLocalRectF(btn.rect, mon);
+        br.top += offsetY;
+        br.bottom += offsetY;
         const bool hovered = (state.hoveredControl == btn.id);
         const bool pressed = (state.pressedControl == btn.id);
 
@@ -1727,7 +1873,14 @@ void OverlayRenderer::drawMarkupBar(MonitorTarget& mt, const OverlayViewState& s
         }
     }
 
-    drawControlTooltip(mt, layout.barRect, layout.buttons, state.hoveredControl);
+    dc->PopAxisAlignedClip();
+    if (pushedAnimLayer) {
+        dc->PopLayer();
+    }
+
+    if (p >= 0.95f && state.markupActive) {
+        drawControlTooltip(mt, layout.barRect, layout.buttons, state.hoveredControl);
+    }
 }
 
 void OverlayRenderer::drawActionBar(MonitorTarget& mt, const OverlayViewState& state) {
@@ -1828,7 +1981,8 @@ void OverlayRenderer::drawActionBar(MonitorTarget& mt, const OverlayViewState& s
 }
 
 void OverlayRenderer::drawMagnifierLoupe(MonitorTarget& mt, const OverlayViewState& state) {
-    if (!state.showLoupe || !snapshot_) {
+    const float p = std::clamp(state.loupeProgress, 0.0f, 1.0f);
+    if (p <= 0.005f || !snapshot_) {
         return;
     }
 
@@ -1849,17 +2003,29 @@ void OverlayRenderer::drawMagnifierLoupe(MonitorTarget& mt, const OverlayViewSta
     const float boxW = (std::max)(gridSz + pad * 2.0f, 168.0f * s);
     const float boxH = pad + gridSz + 8.0f * s + infoH + pad;
 
-    const float cursorLocalX = static_cast<float>(state.cursorPos.x - mon.bounds.left);
-    const float cursorLocalY = static_cast<float>(state.cursorPos.y - mon.bounds.top);
+    const RectF targetGlobal = ComputeLoupeBoxRect(state.cursorPos, mon, state.isColorPickerMode);
+    const float baseGlobalX = state.hasLoupeDisplayPos ? state.loupeDisplayPos.x : targetGlobal.left;
+    const float baseGlobalY = state.hasLoupeDisplayPos ? state.loupeDisplayPos.y : targetGlobal.top;
+    const float offsetY = (1.0f - p) * 6.0f * s;
+
     const float monW = static_cast<float>(mon.bounds.width());
     const float monH = static_cast<float>(mon.bounds.height());
+    const float bx = std::clamp(baseGlobalX - static_cast<float>(mon.bounds.left), 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
+    const float by = std::clamp(baseGlobalY - static_cast<float>(mon.bounds.top), 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s)) + offsetY;
 
-    float bx = cursorLocalX + 22.0f * s;
-    float by = cursorLocalY + 22.0f * s;
-    if (bx + boxW > monW - 10.0f * s) bx = cursorLocalX - boxW - 22.0f * s;
-    if (by + boxH > monH - 10.0f * s) by = cursorLocalY - boxH - 22.0f * s;
-    bx = std::clamp(bx, 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
-    by = std::clamp(by, 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s));
+    bool pushedAnimLayer = false;
+    if (mt.animLayer && p < 0.999f) {
+        const float layerPad = 12.0f * s;
+        const D2D1_RECT_F layerBounds = D2D1::RectF(
+            bx - layerPad,
+            by - layerPad,
+            bx + boxW + layerPad,
+            by + boxH + layerPad);
+        dc->PushLayer(
+            D2D1::LayerParameters(layerBounds, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), p),
+            mt.animLayer.Get());
+        pushedAnimLayer = true;
+    }
 
     drawFluentPanel(mt, D2D1::RoundedRect(D2D1::RectF(bx, by, bx + boxW, by + boxH), 8.0f * s, 8.0f * s), theme_.panelSurface, theme_.panelBorder, 1.0f * s, true);
 
@@ -1937,6 +2103,10 @@ void OverlayRenderer::drawMagnifierLoupe(MonitorTarget& mt, const OverlayViewSta
             DrawTextLeft(dc, textSmall_.Get(), posBuf, D2D1::RectF(tx, iy + 18.0f, tx + tw / s, iy + 36.0f), secondaryBrush.Get());
         }
         dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    }
+
+    if (pushedAnimLayer) {
+        dc->PopLayer();
     }
 }
 

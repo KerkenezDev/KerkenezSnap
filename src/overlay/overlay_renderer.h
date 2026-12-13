@@ -123,11 +123,15 @@ struct OverlayViewState {
 
     // Toolbar flyout states
     bool formDropdownOpen = false;
+    float formDropdownProgress = 0.0f;
     bool textExtractMode = false;
 
     // Text Extractor interactive state
     bool ocrScanning = false;
     bool ocrRemoveLineBreaks = false;
+    float textExtractProgress = 0.0f;
+    float ocrResultsProgress = 0.0f;
+    float ocrScanPulsePhase = 0.0f;
     const std::vector<OcrLineBox>* ocrLines = nullptr;
     const std::vector<bool>* ocrWordSelected = nullptr;
     int ocrHoveredWordFlatIndex = -1;
@@ -141,6 +145,9 @@ struct OverlayViewState {
 
     // Magnifier / Color Picker state
     bool showLoupe = false;
+    float loupeProgress = 0.0f;
+    bool hasLoupeDisplayPos = false;
+    PointF loupeDisplayPos{};
     bool isColorPickerMode = false;
     Point cursorPos{};
     int loupeZoom = 4;
@@ -150,6 +157,7 @@ struct OverlayViewState {
     // Quick Markup / Recording state
     bool recordMode = false;
     bool markupActive = false;
+    float markupBarProgress = 0.0f;
     MarkupTool markupTool = MarkupTool::Pen;
     int selectedColorIndex = 0;
     const std::vector<MarkupStroke>* committedStrokes = nullptr;
@@ -165,6 +173,7 @@ TextExtractBarLayout ComputeTextExtractBarLayout(const MonitorCapture& mon);
 ActionBarLayout ComputeActionBarLayout(const Rect& sel, const MonitorCapture& mon, bool recordMode = false);
 MarkupBarLayout ComputeMarkupBarLayout(const MonitorCapture& mon);
 IfeoCardLayout ComputeIfeoCardLayout(const MonitorCapture& mon);
+RectF ComputeLoupeBoxRect(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode);
 
 class OverlayRenderer {
 public:
@@ -200,6 +209,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> frozenBitmap;
         Microsoft::WRL::ComPtr<ID2D1Bitmap> blurredBitmap;
         Microsoft::WRL::ComPtr<ID2D1Layer> panelLayer;
+        Microsoft::WRL::ComPtr<ID2D1Layer> animLayer;
 
         MonitorTarget() = default;
         ~MonitorTarget();

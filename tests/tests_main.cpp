@@ -352,11 +352,13 @@ void TestImageExportAndDibV5() {
     const uint8_t* srcLastRow = bgra.data() + static_cast<size_t>(H - 1) * W * 4;
     EXPECT_TRUE(std::memcmp(dibRow0, srcLastRow, W * 4) == 0);
 
-    // Verify default screenshot naming format: "Screenshot YYYY-MM-DD_HH-mm-ss.png".
+    // Verify default screenshot naming format: "Screenshot YYYY-MM-DD HHMMSS.png".
     const std::wstring genPath = GenerateScreenshotPath(L"C:\\Temp\\Snaps");
     const std::wstring fileName = std::filesystem::path(genPath).filename().wstring();
     EXPECT_TRUE(fileName.rfind(L"Screenshot ", 0) == 0);
-    EXPECT_TRUE(fileName.size() == std::wstring(L"Screenshot YYYY-MM-DD_HH-mm-ss.png").size());
+    EXPECT_EQ(fileName.size(), std::wstring(L"Screenshot YYYY-MM-DD HHMMSS.png").size());
+    EXPECT_EQ(fileName[21], L' ');
+    EXPECT_TRUE(fileName.find(L'_') == std::wstring::npos);
     EXPECT_EQ(fileName.substr(fileName.size() - 4), L".png");
 }
 

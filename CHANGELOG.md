@@ -2,6 +2,15 @@
 
 All notable changes to KerkenezSnap will be documented in this file.
 
+## [0.2.0] - 2026-12-13
+
+### Improved
+- **Smoother Windows 11 Fluent UI Transitions:**
+  - **Form Dropdown:** Added WinUI-style eased vertical unfold, slide, and opacity fade animations on open and close.
+  - **Quick Markup Toolbar (`Ctrl+E`):** Added smooth slide-down and fade reveal/dismiss transitions when toggling annotation tools.
+  - **Text Extractor (`Ctrl+T`):** Added smooth backdrop scrim and toolbar entry animation, a pulsing accent indicator while scanning screen text, and smooth fade-in of detected OCR word highlights across monitors.
+  - **Color Picker & Magnifier Loupe:** Added smooth exponential position glide tracking the cursor plus eased fade-in/out transitions without adding input lag.
+
 ## [0.1.1] - 2026-12-13
 
 ### Changed

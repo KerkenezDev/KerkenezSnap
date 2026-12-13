@@ -31,6 +31,15 @@ struct OverlayOutcome {
 
 class OverlaySession {
 public:
+    struct ScalarAnim {
+        float start = 0.0f;
+        float target = 0.0f;
+        float durationMs = 150.0f;
+        ULONGLONG startTick = 0;
+        bool active = false;
+        bool cubic = true;
+    };
+
     OverlaySession(
         HINSTANCE hInstance,
         const DesktopSnapshot& snapshot,
@@ -72,7 +81,11 @@ private:
     OverlayControlId hitTestControls(Point pt) const;
 
     void syncViewState();
-    void updateLoupeSample(Point globalPt);
+    void ensureUiAnimTimer();
+    void startScalarAnim(ScalarAnim& anim, float currentVal, float targetVal, float durationMs, bool cubic);
+    void setFormDropdownOpen(bool open);
+    void setMarkupActive(bool active);
+    void updateLoupeSample(Point globalPt, bool snapPosition = false);
     void setMode(CaptureMode mode);
     void toggleMarkup();
     void commitEditingText();
@@ -151,6 +164,16 @@ private:
     ULONGLONG lastMoveTick_ = 0;
     Point holdAnchorPt_{};
     bool drawHoldSnapped_ = false;
+
+    // Unified Fluent UI animations (Form dropdown, Quick Markup, Text Extractor OCR, Color Picker / Loupe)
+    ScalarAnim dropdownAnim_{};
+    ScalarAnim markupAnim_{};
+    ScalarAnim textExtractAnim_{};
+    ScalarAnim ocrResultsAnim_{};
+    ScalarAnim loupeAnim_{};
+    bool prevShowLoupe_ = false;
+    PointF loupeTargetPos_{};
+    ULONGLONG lastUiAnimTick_ = 0;
 
     bool finished_ = false;
     bool hasPendingExport_ = false;
