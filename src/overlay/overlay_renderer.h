@@ -146,8 +146,8 @@ struct OverlayViewState {
     // Magnifier / Color Picker state
     bool showLoupe = false;
     float loupeProgress = 0.0f;
-    bool hasLoupeDisplayPos = false;
-    PointF loupeDisplayPos{};
+    bool hasLoupeOffset = false;
+    PointF loupeOffset{};
     bool isColorPickerMode = false;
     Point cursorPos{};
     int loupeZoom = 4;
@@ -173,7 +173,7 @@ TextExtractBarLayout ComputeTextExtractBarLayout(const MonitorCapture& mon);
 ActionBarLayout ComputeActionBarLayout(const Rect& sel, const MonitorCapture& mon, bool recordMode = false);
 MarkupBarLayout ComputeMarkupBarLayout(const MonitorCapture& mon);
 IfeoCardLayout ComputeIfeoCardLayout(const MonitorCapture& mon);
-RectF ComputeLoupeBoxRect(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode);
+PointF ComputeLoupeTargetOffset(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode);
 
 class OverlayRenderer {
 public:

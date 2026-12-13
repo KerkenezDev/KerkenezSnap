@@ -94,6 +94,7 @@ void TestConfig() {
     EXPECT_EQ(defCfg.lastMode, CaptureMode::Rectangle);
     EXPECT_EQ(defCfg.autoSaveToDisk, true);
     EXPECT_EQ(defCfg.instantCopyOnRelease, true);
+    EXPECT_EQ(defCfg.showMagnifierOnResize, false);
     EXPECT_EQ(defCfg.ifeoPromptDismissed, false);
 
     // Round-trip save & load with escaped backslashes.
@@ -103,6 +104,7 @@ void TestConfig() {
     custom.theme = ThemePreference::Light;
     custom.ifeoPromptDismissed = true;
     custom.autoSaveToDisk = true;
+    custom.showMagnifierOnResize = true;
     EXPECT_TRUE(SaveConfig(custom));
 
     const AppConfig loaded = LoadConfig();
@@ -111,6 +113,7 @@ void TestConfig() {
     EXPECT_EQ(loaded.theme, ThemePreference::Light);
     EXPECT_EQ(loaded.ifeoPromptDismissed, true);
     EXPECT_EQ(loaded.autoSaveToDisk, true);
+    EXPECT_EQ(loaded.showMagnifierOnResize, true);
 
     // Tolerates unknown fields and recovers from malformed JSON.
     AppConfig extraParsed;

@@ -77,7 +77,7 @@ Requires Visual Studio 2022 / Build Tools (MSVC x64) + Windows 10/11 SDK + CMake
 ```
 
 - Output executable: `build\Release\KerkenezSnap.exe`
-- Release archive & checksums: `dist\KerkenezSnap-v0.2.0-win64.zip`, `dist\SHA256SUMS.txt`
+- Release archive & checksums: `dist\KerkenezSnap-v0.2.1-win64.zip`, `dist\SHA256SUMS.txt`
 
 ## License
 

@@ -82,10 +82,11 @@ private:
 
     void syncViewState();
     void ensureUiAnimTimer();
+    void renderActiveMonitor();
     void startScalarAnim(ScalarAnim& anim, float currentVal, float targetVal, float durationMs, bool cubic);
     void setFormDropdownOpen(bool open);
     void setMarkupActive(bool active);
-    void updateLoupeSample(Point globalPt, bool snapPosition = false);
+    void updateLoupeSample(Point globalPt, bool snapOffset = false);
     void setMode(CaptureMode mode);
     void toggleMarkup();
     void commitEditingText();
@@ -172,7 +173,8 @@ private:
     ScalarAnim ocrResultsAnim_{};
     ScalarAnim loupeAnim_{};
     bool prevShowLoupe_ = false;
-    PointF loupeTargetPos_{};
+    bool uiAnimTimerRunning_ = false;
+    PointF loupeTargetOffset_{};
     ULONGLONG lastUiAnimTick_ = 0;
 
     bool finished_ = false;

@@ -2,6 +2,12 @@
 
 All notable changes to KerkenezSnap will be documented in this file.
 
+## [0.2.1] - 2026-12-13
+
+### Changed & Improved
+- **Selection Magnifying Glass Removed in Favor of Color Picker Zoom:** Removed the magnifying glass overlay while dragging/selecting areas so screen selection remains unobstructed (`showMagnifierOnResize = false` by default). The zoom loupe remains dedicated to **Color Picker** mode (`5`).
+- **Smoother 1:1 Color Picker Loupe Tracking:** Fixed timer reset starvation during mouse movement and switched to 1:1 cursor tracking with smooth edge-flip offset transitions and active-monitor redraw.
+
 ## [0.2.0] - 2026-12-13
 
 ### Improved

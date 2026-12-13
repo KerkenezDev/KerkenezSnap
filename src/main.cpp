@@ -19,7 +19,7 @@
 #include <windows.h>
 
 #ifndef KSNAP_VERSION_STR
-#define KSNAP_VERSION_STR L"0.2.0"
+#define KSNAP_VERSION_STR L"0.2.1"
 #endif
 
 namespace {

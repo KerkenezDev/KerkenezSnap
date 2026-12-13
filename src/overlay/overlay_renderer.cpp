@@ -547,7 +547,7 @@ IfeoCardLayout ComputeIfeoCardLayout(const MonitorCapture& mon) {
     return layout;
 }
 
-RectF ComputeLoupeBoxRect(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode) {
+PointF ComputeLoupeTargetOffset(Point cursorPos, const MonitorCapture& mon, bool isColorPickerMode) {
     const float s = static_cast<float>(mon.dpiX) / 96.0f;
     constexpr int kGridN = 11;
 
@@ -563,19 +563,11 @@ RectF ComputeLoupeBoxRect(Point cursorPos, const MonitorCapture& mon, bool isCol
     const float monW = static_cast<float>(mon.bounds.width());
     const float monH = static_cast<float>(mon.bounds.height());
 
-    float bx = cursorLocalX + 22.0f * s;
-    float by = cursorLocalY + 22.0f * s;
-    if (bx + boxW > monW - 10.0f * s) bx = cursorLocalX - boxW - 22.0f * s;
-    if (by + boxH > monH - 10.0f * s) by = cursorLocalY - boxH - 22.0f * s;
-    bx = std::clamp(bx, 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
-    by = std::clamp(by, 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s));
-
-    return {
-        static_cast<float>(mon.bounds.left) + bx,
-        static_cast<float>(mon.bounds.top) + by,
-        static_cast<float>(mon.bounds.left) + bx + boxW,
-        static_cast<float>(mon.bounds.top) + by + boxH,
-    };
+    float dx = 22.0f * s;
+    float dy = 22.0f * s;
+    if (cursorLocalX + dx + boxW > monW - 10.0f * s) dx = -boxW - 22.0f * s;
+    if (cursorLocalY + dy + boxH > monH - 10.0f * s) dy = -boxH - 22.0f * s;
+    return { dx, dy };
 }
 
 OverlayRenderer::MonitorTarget::~MonitorTarget() {
@@ -2003,15 +1995,16 @@ void OverlayRenderer::drawMagnifierLoupe(MonitorTarget& mt, const OverlayViewSta
     const float boxW = (std::max)(gridSz + pad * 2.0f, 168.0f * s);
     const float boxH = pad + gridSz + 8.0f * s + infoH + pad;
 
-    const RectF targetGlobal = ComputeLoupeBoxRect(state.cursorPos, mon, state.isColorPickerMode);
-    const float baseGlobalX = state.hasLoupeDisplayPos ? state.loupeDisplayPos.x : targetGlobal.left;
-    const float baseGlobalY = state.hasLoupeDisplayPos ? state.loupeDisplayPos.y : targetGlobal.top;
+    const PointF targetOffset = ComputeLoupeTargetOffset(state.cursorPos, mon, state.isColorPickerMode);
+    const PointF offset = state.hasLoupeOffset ? state.loupeOffset : targetOffset;
+    const float cursorLocalX = static_cast<float>(state.cursorPos.x - mon.bounds.left);
+    const float cursorLocalY = static_cast<float>(state.cursorPos.y - mon.bounds.top);
     const float offsetY = (1.0f - p) * 6.0f * s;
 
     const float monW = static_cast<float>(mon.bounds.width());
     const float monH = static_cast<float>(mon.bounds.height());
-    const float bx = std::clamp(baseGlobalX - static_cast<float>(mon.bounds.left), 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
-    const float by = std::clamp(baseGlobalY - static_cast<float>(mon.bounds.top), 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s)) + offsetY;
+    const float bx = std::clamp(cursorLocalX + offset.x, 10.0f * s, (std::max)(10.0f * s, monW - boxW - 10.0f * s));
+    const float by = std::clamp(cursorLocalY + offset.y, 10.0f * s, (std::max)(10.0f * s, monH - boxH - 10.0f * s)) + offsetY;
 
     bool pushedAnimLayer = false;
     if (mt.animLayer && p < 0.999f) {

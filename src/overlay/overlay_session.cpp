@@ -130,10 +130,7 @@ void OverlaySession::syncViewState() {
     state_.canRedo = markupStack_.canRedo();
     state_.isColorPickerMode = (state_.mode == CaptureMode::ColorPicker);
 
-    const bool draggingResize =
-        (dragKind_ == DragKind::NewRect) ||
-        (dragKind_ == DragKind::MoveOrResize && activeHandle_ != HandleHit::Body);
-    state_.showLoupe = !state_.textExtractMode && (state_.isColorPickerMode || (config_.showMagnifierOnResize && draggingResize));
+    state_.showLoupe = !state_.textExtractMode && state_.isColorPickerMode;
     state_.showHandles = !state_.textExtractMode && state_.hasSelection && !state_.isDragging && !state_.markupActive && state_.mode != CaptureMode::Freeform;
     state_.ocrLines = &ocrLines_;
     state_.ocrWordSelected = &ocrWordSelected_;
@@ -151,12 +148,25 @@ void OverlaySession::syncViewState() {
 }
 
 void OverlaySession::ensureUiAnimTimer() {
-    if (!hwnds_.empty()) {
-        if (lastUiAnimTick_ == 0) {
-            lastUiAnimTick_ = GetTickCount64();
-        }
-        SetTimer(hwnds_.front(), kTimerUiAnimId, 16, nullptr);
+    if (hwnds_.empty() || uiAnimTimerRunning_) {
+        return;
     }
+    if (lastUiAnimTick_ == 0) {
+        lastUiAnimTick_ = GetTickCount64();
+    }
+    if (SetTimer(hwnds_.front(), kTimerUiAnimId, 16, nullptr) != 0) {
+        uiAnimTimerRunning_ = true;
+    }
+}
+
+void OverlaySession::renderActiveMonitor() {
+    for (size_t i = 0; i < snapshot_.monitors.size() && i < hwnds_.size(); ++i) {
+        if (snapshot_.monitors[i].hmon == state_.activeMonitor) {
+            renderer_.renderMonitor(i, state_);
+            return;
+        }
+    }
+    renderer_.renderAll(state_);
 }
 
 void OverlaySession::startScalarAnim(ScalarAnim& anim, float currentVal, float targetVal, float durationMs, bool cubic) {
@@ -173,7 +183,7 @@ void OverlaySession::startScalarAnim(ScalarAnim& anim, float currentVal, float t
     ensureUiAnimTimer();
 }
 
-void OverlaySession::updateLoupeSample(Point globalPt, bool snapPosition) {
+void OverlaySession::updateLoupeSample(Point globalPt, bool snapOffset) {
     state_.cursorPos = globalPt;
     snapshot_.samplePixelRgb(globalPt, state_.sampledColor.r, state_.sampledColor.g, state_.sampledColor.b);
 
@@ -181,14 +191,13 @@ void OverlaySession::updateLoupeSample(Point globalPt, bool snapPosition) {
     if (!mon) mon = snapshot_.findPrimaryMonitor();
     if (!mon) return;
 
-    const RectF box = ComputeLoupeBoxRect(globalPt, *mon, state_.isColorPickerMode);
-    loupeTargetPos_ = { box.left, box.top };
-    if (snapPosition || !state_.hasLoupeDisplayPos) {
-        state_.loupeDisplayPos = loupeTargetPos_;
-        state_.hasLoupeDisplayPos = true;
+    loupeTargetOffset_ = ComputeLoupeTargetOffset(globalPt, *mon, state_.isColorPickerMode);
+    if (snapOffset || !state_.hasLoupeOffset) {
+        state_.loupeOffset = loupeTargetOffset_;
+        state_.hasLoupeOffset = true;
     } else if (state_.showLoupe) {
-        const float dx = loupeTargetPos_.x - state_.loupeDisplayPos.x;
-        const float dy = loupeTargetPos_.y - state_.loupeDisplayPos.y;
+        const float dx = loupeTargetOffset_.x - state_.loupeOffset.x;
+        const float dy = loupeTargetOffset_.y - state_.loupeOffset.y;
         if (dx * dx + dy * dy > 0.25f) {
             ensureUiAnimTimer();
         }
@@ -917,6 +926,7 @@ void OverlaySession::onMouseDown(HWND hwnd, size_t, Point globalPt, bool isDoubl
 }
 
 void OverlaySession::onMouseMove(HWND hwnd, size_t, Point globalPt) {
+    const HMONITOR prevMonitor = state_.activeMonitor;
     if (const MonitorCapture* mon = monitorAt(globalPt)) {
         state_.activeMonitor = mon->hmon;
     }
@@ -1007,7 +1017,11 @@ void OverlaySession::onMouseMove(HWND hwnd, size_t, Point globalPt) {
 
     updateHover(globalPt);
     syncViewState();
-    renderer_.renderAll(state_);
+    if (prevMonitor != state_.activeMonitor) {
+        renderer_.renderAll(state_);
+    } else {
+        renderActiveMonitor();
+    }
 }
 
 void OverlaySession::onMouseUp(HWND hwnd, Point globalPt) {
@@ -1196,18 +1210,18 @@ void OverlaySession::onTimer(HWND hwnd, UINT_PTR timerId) {
         }
 
         bool loupeMoving = false;
-        if (state_.hasLoupeDisplayPos && (state_.showLoupe || state_.loupeProgress > 0.005f)) {
-            const float dx = loupeTargetPos_.x - state_.loupeDisplayPos.x;
-            const float dy = loupeTargetPos_.y - state_.loupeDisplayPos.y;
-            if (dx * dx + dy * dy <= 0.15f) {
+        if (state_.hasLoupeOffset && (state_.showLoupe || state_.loupeProgress > 0.005f)) {
+            const float dx = loupeTargetOffset_.x - state_.loupeOffset.x;
+            const float dy = loupeTargetOffset_.y - state_.loupeOffset.y;
+            if (dx * dx + dy * dy <= 0.25f) {
                 if (dx != 0.0f || dy != 0.0f) {
-                    state_.loupeDisplayPos = loupeTargetPos_;
+                    state_.loupeOffset = loupeTargetOffset_;
                     anyChanged = true;
                 }
             } else {
-                const float alpha = 1.0f - std::exp(-dtSec * 26.0f);
-                state_.loupeDisplayPos.x += dx * alpha;
-                state_.loupeDisplayPos.y += dy * alpha;
+                const float alpha = 1.0f - std::exp(-dtSec * 24.0f);
+                state_.loupeOffset.x += dx * alpha;
+                state_.loupeOffset.y += dy * alpha;
                 anyChanged = true;
                 loupeMoving = true;
             }
@@ -1224,6 +1238,7 @@ void OverlaySession::onTimer(HWND hwnd, UINT_PTR timerId) {
 
         if (!stillActive) {
             lastUiAnimTick_ = 0;
+            uiAnimTimerRunning_ = false;
             KillTimer(hwnd, kTimerUiAnimId);
         }
 
@@ -1231,17 +1246,7 @@ void OverlaySession::onTimer(HWND hwnd, UINT_PTR timerId) {
             if (redrawAllMonitors) {
                 renderer_.renderAll(state_);
             } else {
-                bool renderedActive = false;
-                for (size_t i = 0; i < snapshot_.monitors.size() && i < hwnds_.size(); ++i) {
-                    if (snapshot_.monitors[i].hmon == state_.activeMonitor) {
-                        renderer_.renderMonitor(i, state_);
-                        renderedActive = true;
-                        break;
-                    }
-                }
-                if (!renderedActive) {
-                    renderer_.renderAll(state_);
-                }
+                renderActiveMonitor();
             }
         }
     }
@@ -1698,6 +1703,7 @@ void OverlaySession::showWindows(bool show) {
 }
 
 void OverlaySession::destroyWindows() {
+    uiAnimTimerRunning_ = false;
     joinOcrThread();
     renderer_.shutdown();
     for (HWND hwnd : hwnds_) {

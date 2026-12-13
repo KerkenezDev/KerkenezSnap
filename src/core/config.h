@@ -31,7 +31,7 @@ struct AppConfig {
     bool instantCopyOnRelease = true;
     bool ifeoPromptDismissed = false;
     bool showDimensionBadge = true;
-    bool showMagnifierOnResize = true;
+    bool showMagnifierOnResize = false;
     int recordingFps = 60;
     int recordingBitrateKbps = 8000;
     bool recordSystemAudio = true;
