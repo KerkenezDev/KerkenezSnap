@@ -2,6 +2,11 @@
 
 All notable changes to KerkenezSnap will be documented in this file.
 
+## [0.2.2] - 2026-12-29
+
+### Changed & Improved
+- **Standardized Start Menu Shortcut Path (KT-267):** Moved the per-user Start Menu shortcut created by `--install` / `--create-shortcut` to `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Kerkenez\Kerkenez Snap.lnk` to match the Kerkenez suite and Kerkenez Installer conventions, automatically cleaning up any legacy top-level `Programs\KerkenezSnap.lnk` shortcut on install/update and uninstall (removing the `Kerkenez` folder on uninstall only when empty).
+
 ## [0.2.1] - 2026-12-13
 
 ### Changed & Improved

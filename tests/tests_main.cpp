@@ -5,6 +5,7 @@
 #include "core/app_args.h"
 #include "core/config.h"
 #include "core/geometry.h"
+#include "integration/ifeo.h"
 #include "integration/installer.h"
 #include "markup/markup_model.h"
 #include "markup/markup_renderer.h"
@@ -276,6 +277,61 @@ void TestInstallerSafety() {
     EXPECT_TRUE(!IsPathInsideDirectory(L"C:\\Users\\Example\\AppData\\Local\\KerkenezSnap2\\KerkenezSnap.exe", customDir));
     EXPECT_TRUE(!IsPathInsideDirectory(customDir, customDir));
     EXPECT_TRUE(!IsPathInsideDirectory(L"C:\\Users\\Example\\Pictures\\snap.png", customDir));
+}
+
+void TestStartMenuShortcuts() {
+    using namespace ksnap;
+
+    const auto tempDir = std::filesystem::temp_directory_path() / L"kerkenez_snap_test_startmenu";
+    std::filesystem::remove_all(tempDir);
+    std::filesystem::create_directories(tempDir);
+
+    const auto kerkenezDir = tempDir / L"Kerkenez";
+    const auto newLink = kerkenezDir / L"Kerkenez Snap.lnk";
+    const auto legacyLink = tempDir / L"KerkenezSnap.lnk";
+    const auto siblingLink = kerkenezDir / L"Kerkenez Mail.lnk";
+
+    auto touchFile = [](const std::filesystem::path& p) {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, p.c_str(), L"wb") == 0 && f) {
+            fclose(f);
+            return true;
+        }
+        return false;
+    };
+
+    SetEnvironmentVariableW(L"KERKENEZ_SNAP_START_MENU_PROGRAMS_DIR", tempDir.wstring().c_str());
+
+    // 1. Pre-create legacy shortcut and verify CreateUserShortcut creates new path and deletes legacy.
+    EXPECT_TRUE(touchFile(legacyLink));
+    std::wstring createdPath;
+    EXPECT_TRUE(CreateUserShortcut(&createdPath, GetCurrentExecutablePath()));
+    EXPECT_EQ(createdPath, newLink.wstring());
+    EXPECT_TRUE(std::filesystem::exists(newLink));
+    EXPECT_TRUE(!std::filesystem::exists(legacyLink));
+
+    // 2. With a sibling suite shortcut present, RemoveUserShortcut removes Snap & legacy but preserves Kerkenez folder.
+    EXPECT_TRUE(touchFile(siblingLink));
+    EXPECT_TRUE(touchFile(legacyLink));
+    EXPECT_TRUE(RemoveUserShortcut());
+    EXPECT_TRUE(!std::filesystem::exists(newLink));
+    EXPECT_TRUE(!std::filesystem::exists(legacyLink));
+    EXPECT_TRUE(std::filesystem::exists(siblingLink));
+    EXPECT_TRUE(std::filesystem::is_directory(kerkenezDir));
+
+    // 3. Without siblings, RemoveUserShortcut removes the empty Kerkenez folder.
+    std::filesystem::remove(siblingLink);
+    EXPECT_TRUE(CreateUserShortcut(nullptr, GetCurrentExecutablePath()));
+    EXPECT_TRUE(std::filesystem::exists(newLink));
+    EXPECT_TRUE(RemoveUserShortcut());
+    EXPECT_TRUE(!std::filesystem::exists(newLink));
+    EXPECT_TRUE(!std::filesystem::exists(kerkenezDir));
+
+    // 4. Calling RemoveUserShortcut when nothing exists is idempotent.
+    EXPECT_TRUE(RemoveUserShortcut());
+
+    SetEnvironmentVariableW(L"KERKENEZ_SNAP_START_MENU_PROGRAMS_DIR", nullptr);
+    std::filesystem::remove_all(tempDir);
 }
 
 void TestHdrTonemapping() {
@@ -874,6 +930,7 @@ int wmain() {
     TestConfig();
     TestAppArgs();
     TestInstallerSafety();
+    TestStartMenuShortcuts();
     TestHdrTonemapping();
     TestImageExportAndDibV5();
     TestMultiMonitorCropping();

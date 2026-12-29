@@ -57,7 +57,8 @@ bool UninstallIfeoDirect(std::wstring* outError = nullptr);
 bool InstallIfeoElevated(HWND ownerHwnd = nullptr);
 bool UninstallIfeoElevated(HWND ownerHwnd = nullptr);
 
-// Creates or removes a Start Menu shortcut (%APPDATA%\Microsoft\Windows\Start Menu\Programs\KerkenezSnap.lnk).
+// Creates or removes a Start Menu shortcut (%APPDATA%\Microsoft\Windows\Start Menu\Programs\Kerkenez\Kerkenez Snap.lnk),
+// cleaning up any legacy top-level Programs\KerkenezSnap.lnk shortcut.
 bool CreateUserShortcut(std::wstring* outShortcutPath = nullptr, const std::wstring& exePathOverride = {});
 bool RemoveUserShortcut();
 

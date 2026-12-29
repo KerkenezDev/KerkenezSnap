@@ -6,6 +6,7 @@
 #include <shobjidl.h>
 #include <algorithm>
 #include <cwctype>
+#include <filesystem>
 #include <vector>
 #include <wrl/client.h>
 
@@ -322,25 +323,70 @@ bool UninstallIfeoElevated(HWND ownerHwnd) {
     return RunElevatedSelfVerb(ownerHwnd, L"--uninstall-ifeo --elevated");
 }
 
-bool CreateUserShortcut(std::wstring* outShortcutPath, const std::wstring& exePathOverride) {
+std::wstring AppendPathComponent(std::wstring base, const wchar_t* child) {
+    if (!base.empty() && base.back() != L'\\' && base.back() != L'/') {
+        base.push_back(L'\\');
+    }
+    base += child;
+    return base;
+}
+
+std::wstring ResolveStartMenuProgramsDir(bool createIfMissing) {
+    std::wstring envBuf(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD len = GetEnvironmentVariableW(
+            L"KERKENEZ_SNAP_START_MENU_PROGRAMS_DIR",
+            envBuf.data(),
+            static_cast<DWORD>(envBuf.size()));
+        if (len == 0) {
+            break;
+        }
+        if (len < envBuf.size()) {
+            envBuf.resize(len);
+            return envBuf;
+        }
+        envBuf.resize(len);
+    }
+
     PWSTR programsDir = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_Programs, KF_FLAG_CREATE, nullptr, &programsDir)) || !programsDir) {
+    const DWORD flags = createIfMissing ? KF_FLAG_CREATE : 0;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Programs, flags, nullptr, &programsDir)) || !programsDir) {
+        return {};
+    }
+    std::wstring result = programsDir;
+    CoTaskMemFree(programsDir);
+    return result;
+}
+
+bool CreateUserShortcut(std::wstring* outShortcutPath, const std::wstring& exePathOverride) {
+    const std::wstring programsDir = ResolveStartMenuProgramsDir(true);
+    if (programsDir.empty()) {
         return false;
     }
 
-    std::wstring linkPath = programsDir;
-    CoTaskMemFree(programsDir);
-    if (!linkPath.empty() && linkPath.back() != L'\\') {
-        linkPath.push_back(L'\\');
+    const std::wstring kerkenezDir = AppendPathComponent(programsDir, L"Kerkenez");
+    const std::wstring linkPath = AppendPathComponent(kerkenezDir, L"Kerkenez Snap.lnk");
+    const std::wstring legacyLinkPath = AppendPathComponent(programsDir, L"KerkenezSnap.lnk");
+
+    std::error_code ec;
+    std::filesystem::create_directories(kerkenezDir, ec);
+    if (ec) {
+        std::error_code checkEc;
+        if (!std::filesystem::is_directory(kerkenezDir, checkEc)) {
+            return false;
+        }
     }
-    linkPath += L"KerkenezSnap.lnk";
+
+    const std::wstring exePath = exePathOverride.empty() ? GetCurrentExecutablePath() : exePathOverride;
+    if (exePath.empty()) {
+        return false;
+    }
 
     ComPtr<IShellLinkW> link;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) || !link) {
         return false;
     }
 
-    const std::wstring exePath = exePathOverride.empty() ? GetCurrentExecutablePath() : exePathOverride;
     std::wstring workDir;
     if (const size_t slash = exePath.find_last_of(L"\\/"); slash != std::wstring::npos) {
         workDir = exePath.substr(0, slash);
@@ -362,6 +408,10 @@ bool CreateUserShortcut(std::wstring* outShortcutPath, const std::wstring& exePa
         return false;
     }
 
+    if (GetFileAttributesW(legacyLinkPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        DeleteFileW(legacyLinkPath.c_str());
+    }
+
     if (outShortcutPath) {
         *outShortcutPath = linkPath;
     }
@@ -369,21 +419,25 @@ bool CreateUserShortcut(std::wstring* outShortcutPath, const std::wstring& exePa
 }
 
 bool RemoveUserShortcut() {
-    PWSTR programsDir = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programsDir)) || !programsDir) {
+    const std::wstring programsDir = ResolveStartMenuProgramsDir(false);
+    if (programsDir.empty()) {
         return false;
     }
-    std::wstring linkPath = programsDir;
-    CoTaskMemFree(programsDir);
-    if (!linkPath.empty() && linkPath.back() != L'\\') {
-        linkPath.push_back(L'\\');
-    }
-    linkPath += L"KerkenezSnap.lnk";
 
-    if (GetFileAttributesW(linkPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        return true;
+    const std::wstring kerkenezDir = AppendPathComponent(programsDir, L"Kerkenez");
+    const std::wstring linkPath = AppendPathComponent(kerkenezDir, L"Kerkenez Snap.lnk");
+    const std::wstring legacyLinkPath = AppendPathComponent(programsDir, L"KerkenezSnap.lnk");
+
+    bool ok = true;
+    if (GetFileAttributesW(linkPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        ok = (DeleteFileW(linkPath.c_str()) != FALSE) && ok;
     }
-    return DeleteFileW(linkPath.c_str()) != FALSE;
+    if (GetFileAttributesW(legacyLinkPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        ok = (DeleteFileW(legacyLinkPath.c_str()) != FALSE) && ok;
+    }
+    // Best-effort cleanup; only succeeds when the suite folder is empty.
+    RemoveDirectoryW(kerkenezDir.c_str());
+    return ok;
 }
 
 } // namespace ksnap
